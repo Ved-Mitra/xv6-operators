@@ -151,8 +151,8 @@ UPROGS=\
 	$U/_dorphan\
 	$U/_sync\
 
-fs.img: mkfs/mkfs README $(UPROGS)
-	mkfs/mkfs fs.img README $(UPROGS)
+fs.img: mkfs/mkfs README report.txt inbox.txt $(UPROGS)
+	mkfs/mkfs fs.img README report.txt inbox.txt $(UPROGS)
 
 -include kernel/*.d user/*.d
 
