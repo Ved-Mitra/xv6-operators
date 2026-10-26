@@ -27,6 +27,7 @@ main()
     binit();            // buffer cache
     iinit();            // inode table
     fileinit();         // file table
+    effect_lock_init(); // effect table locks
     virtio_disk_init(); // emulated hard disk
     userinit();         // first user process
 
