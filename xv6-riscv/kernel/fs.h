@@ -19,7 +19,24 @@ struct superblock {
   uint logstart;   // Block number of first log block
   uint inodestart; // Block number of first inode block
   uint bmapstart;  // Block number of first free map block
+  uint effectstart;// Block number of first effect table block
+  uint neffect;    // Number of effect table blocks
 };
+
+// Effect table definitions (Project 4: Exactly-once syscalls across crashes)
+#define OP_APPEND 1
+#define OP_CREATE 2
+
+#define EFFECT_BLOCKS 4 // Number of reserved blocks for effect table
+struct effect_entry {
+  uint64 key;      // 8 bytes: 0 = empty slot, non-zero = idempotency key
+  int    result;   // 4 bytes: stored syscall return value
+  uint   checksum; // 4 bytes: hash of (op, path) to verify matching payload
+};
+
+#define ENTRIES_PER_BLOCK    (BSIZE / sizeof(struct effect_entry)) // 1024 / 16 = 64
+#define TOTAL_EFFECT_ENTRIES (EFFECT_BLOCKS * ENTRIES_PER_BLOCK)   // 4 * 64 = 256
+
 
 #define FSMAGIC 0x10203040
 

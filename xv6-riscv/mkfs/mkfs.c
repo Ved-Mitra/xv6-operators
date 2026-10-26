@@ -92,8 +92,9 @@ main(int argc, char *argv[])
   if (fsfd < 0)
     die(argv[1]);
 
+  int neffect = EFFECT_BLOCKS;
   // 1 fs block = 1 disk sector
-  nmeta = 2 + nlog + ninodeblocks + nbitmap;
+  nmeta = 2 + nlog + ninodeblocks + nbitmap + neffect;
   nblocks = FSSIZE - nmeta;
 
   sb.magic = FSMAGIC;
@@ -104,10 +105,12 @@ main(int argc, char *argv[])
   sb.logstart = xint(2);
   sb.inodestart = xint(2 + nlog);
   sb.bmapstart = xint(2 + nlog + ninodeblocks);
+  sb.effectstart = xint(2 + nlog + ninodeblocks + nbitmap);
+  sb.neffect = xint(neffect);
 
   printf(
-    "nmeta %d (boot, super, log blocks %u, inode blocks %u, bitmap blocks %u) blocks %d total %d\n",
-    nmeta, nlog, ninodeblocks, nbitmap, nblocks, FSSIZE);
+    "nmeta %d (boot, super, log blocks %u, inode blocks %u, bitmap blocks %u, effect blocks %u) blocks %d total %d\n",
+    nmeta, nlog, ninodeblocks, nbitmap, neffect, nblocks, FSSIZE);
 
   freeblock = nmeta; // the first free block that we can allocate
 
