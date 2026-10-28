@@ -152,6 +152,7 @@ UPROGS=\
 	$U/_dorphan\
 	$U/_sync\
 	$U/_test_effect\
+	$U/_effect\
 
 fs.img: mkfs/mkfs README report.txt inbox.txt lol.txt $(UPROGS)
 	mkfs/mkfs fs.img README report.txt inbox.txt lol.txt $(UPROGS)
