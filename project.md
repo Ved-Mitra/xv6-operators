@@ -204,7 +204,7 @@ To guarantee **exactly-once execution**, systems employ **idempotency keys**. Th
 
 ### 3.2 xv6 Transaction Commit Point & Recovery Lifecycle
 
-xv6 organizes disk logging in `kernel/log.c` around `commit()`:
+xv6 organizes disk logging in `kernel/log.c` around `commit()`, which ensures all-or-nothing atomicity for filesystem operations. Below is the commit and recovery pipeline:
 
 ```
         write_log()             write_head()            install_trans()           write_head()
@@ -222,10 +222,125 @@ xv6 organizes disk logging in `kernel/log.c` around `commit()`:
    Replay performs the work (1st time).      Replay returns cached result (no re-exec).
 ```
 
-* `write_head()` writing the header sector is the **single atomic transition**:
-  * Before `write_head()` completes: Log is empty. Recovery does nothing.
-  * After `write_head()` completes: Header has block mappings. Recovery copies all staged blocks home.
-* Because a single block write is atomic on disk, there is no third state. Wrapping both key insertion and the file operation in one `begin_op()` / `end_op()` transaction guarantees all-or-nothing atomicity across crashes.
+---
+
+#### 3.2.1 Detailed Breakdown of Each Phase in `commit()`
+
+Inside `kernel/log.c`, `commit()` executes four sequential steps:
+
+```c
+static void
+commit()
+{
+  if (log.lh.n > 0) {
+    write_log();      // 1. Stage blocks from buffer cache into log area on disk
+    write_head();     // 2. Write log header to disk (THE ATOMIC COMMIT POINT)
+    install_trans(0); // 3. Copy logged blocks from log area to real home locations
+    log.lh.n = 0;
+    write_head();     // 4. Clear header on disk (mark log empty)
+  }
+}
+```
+
+##### 1. `write_log()` — Staging Blocks in the On-Disk Log
+* **What it represents:** Writing modified in-memory buffers to a contiguous temporary staging ground on disk (the log area) rather than directly to their target locations.
+* **Work performed:**
+  - Iterates through all $n$ blocks modified by the transaction (`log.lh.block[0 ... n-1]`).
+  - Reads each modified buffer from the buffer cache in memory.
+  - Copies its contents to a dedicated sequential log block on disk (`log.start + tail + 1`) via `bwrite()`.
+  - At this stage, the **real home locations on disk remain completely unmodified**.
+* **Crash consequence:** If the machine crashes during `write_log()`, the on-disk header has not been touched; the staged blocks on disk are orphaned garbage and will be ignored upon reboot.
+
+##### 2. `write_head()` (First Call) — The Atomic Commit Point
+* **What it represents:** The single irreversible pivot point of the transaction lifecycle.
+* **Work performed:**
+  - Reads the on-disk log header block (`bread(log.dev, log.start)`).
+  - Copies the in-memory `log.lh` structure—containing the block count $n$ and the array of home block numbers `log.lh.block[...]`—into the header buffer.
+  - Issues `bwrite()` to write the header block to sector `log.start` on disk.
+* **Why this is atomic:** Writing a single sector (1024 or 512 bytes) to disk is guaranteed to be atomic by the physical disk hardware. The sector write either fully succeeds or does not occur.
+* **The Commit Point:** The precise instant this sector write completes on persistent media, the transaction is committed. Prior to this write, the transaction has not happened; after this write, the transaction has permanently happened.
+
+##### 3. `install_trans()` — Installing Logged Blocks to Home Locations
+* **What it represents:** Copying the safely logged data from the temporary log area to its permanent ("home") disk addresses (e.g., inode blocks, bitmap blocks, directory/data blocks, and effect table blocks).
+* **Work performed:**
+  - For each logged block $tail = 0 \dots n-1$:
+    1. Reads the staged data block from the log area (`bread(log.dev, log.start + tail + 1)`).
+    2. Reads the actual destination home block from disk (`bread(log.dev, log.lh.block[tail])`).
+    3. Copies the 1024-byte payload from the log buffer into the home buffer (`memmove(to->data, from->data, BSIZE)`).
+    4. Writes the home block to disk via `bwrite(to)`.
+* **Crash consequence & Idempotence:** If a crash or power cut occurs midway through `install_trans()`, some home blocks will have received the new data while others retain old data. However, because `write_head()` already completed in Step 2, the on-disk header is fully intact. Upon reboot, recovery will simply re-run `install_trans()` from start to finish, restoring full consistency.
+
+##### 4. `write_head()` (Second Call) — Clearing the Log Header
+* **What it represents:** Transaction cleanup and freeing the log area for subsequent transactions.
+* **Work performed:**
+  - Sets the in-memory count `log.lh.n = 0`.
+  - Writes the zeroed-out count into the on-disk log header via `write_head()`.
+* **Significance:** Marks the log area as empty. Subsequent transactions can now reuse the log blocks starting from offset 0 without risking stale recovery.
+
+---
+
+#### 3.2.2 The Crash & Recovery Dichotomy
+
+xv6 invokes `recover_from_log()` during kernel initialization at boot time (`initlog()` in `kernel/log.c`):
+
+```c
+static void
+recover_from_log(void)
+{
+  read_head();       // Read on-disk header into in-memory log.lh
+  install_trans(1);  // If log.lh.n > 0, replay all logged blocks to home locations
+  log.lh.n = 0;
+  write_head();      // Clear on-disk header
+}
+```
+
+Because a single disk sector write is atomic, every possible crash falls into one of two mutually exclusive categories:
+
+| Parameter | Crash BEFORE `write_head()` (Step 2) | Crash AFTER `write_head()` (Step 2) |
+| :--- | :--- | :--- |
+| **On-Disk Header State** | Still contains `n = 0` (or marks the log as empty from the prior transaction). | Contains `n > 0` with the complete list of home block sector addresses. |
+| **Boot Recovery Action** | `read_head()` reads `n = 0`. `install_trans(1)` does nothing. Partial log blocks are discarded. | `read_head()` reads $n > 0$. `install_trans(1)` copies all staged blocks home. Log header is cleared. |
+| **File & Effect Table State** | Both the file data mutation and the effect table entry are completely absent. | Both the file data mutation and the effect table entry are fully installed. |
+| **Client Replay Behavior** | When the client replays `effect(key, ...)`: `effect_lookup(key)` **misses**. The syscall performs the file mutation for the first time, writes the key entry, and commits. | When the client replays `effect(key, ...)`: `effect_lookup(key)` **hits**. The syscall finds the key, returns the stored result, and mutates nothing. |
+| **Net Outcome** | **Operation executes exactly once.** | **Operation executes exactly once.** |
+
+---
+
+#### 3.2.3 Why a Single Transaction is Non-Negotiable
+
+If an implementation splits the file modification and the effect table insertion into two separate transactions (`begin_op() ... end_op()`), two catastrophic race conditions emerge:
+
+1. **Hazard A — Key Recorded First:**
+   ```c
+   // BAD IMPLEMENTATION
+   begin_op();
+   effect_insert(key, 0); // Transaction 1
+   end_op();
+
+   // *** CRASH HERE ***
+
+   begin_op();
+   do_append(path, buf, n); // Transaction 2
+   end_op();
+   ```
+   * *Failure Mode:* A crash between Transaction 1 and Transaction 2 commits the key but leaves the file untouched. On replay, `effect_lookup(key)` succeeds and returns success, but the file was **never modified** (0 executions / lost update).
+
+2. **Hazard B — File Mutation Recorded First:**
+   ```c
+   // BAD IMPLEMENTATION
+   begin_op();
+   do_append(path, buf, n); // Transaction 1
+   end_op();
+
+   // *** CRASH HERE ***
+
+   begin_op();
+   effect_insert(key, 0); // Transaction 2
+   end_op();
+   ```
+   * *Failure Mode:* A crash between Transaction 1 and Transaction 2 commits the file modification, but the idempotency key was not recorded. On replay after reboot, `effect_lookup(key)` finds no key and executes `do_append` a second time (**duplicate execution / 2 executions**).
+
+**The Solution:** By enclosing both the file change (inode, data, and bitmap blocks) and the effect table block inside **a single `begin_op()` / `end_op()` boundary**, both sets of blocks are staged together in `write_log()` and committed simultaneously by `write_head()`. Either both persist, or neither does.
 
 ---
 
