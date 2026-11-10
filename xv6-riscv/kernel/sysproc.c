@@ -110,3 +110,16 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+extern int crashpoint;
+extern int writecount;
+
+uint64
+sys_crashat(void)
+{
+  int n;
+  argint(0, &n);
+  crashpoint = n;
+  writecount = 0;
+  return 0;
+}

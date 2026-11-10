@@ -26,6 +26,7 @@ int pause(int);
 int uptime(void);
 int sync(void);
 int effect(uint64, int, const char *, const char *, int);
+int crashat(int);
 
 // ulib.c
 int stat(const char *, struct stat *);

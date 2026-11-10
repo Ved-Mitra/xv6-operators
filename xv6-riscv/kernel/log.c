@@ -48,6 +48,11 @@ struct log {
 };
 struct log log;
 
+// Crash injection framework
+// Controlled by sys_crashat(n); 0 = disabled.
+int crashpoint = 0;
+int writecount = 0;
+
 static void recover_from_log(void);
 static void commit();
 
@@ -81,6 +86,8 @@ install_trans(int recovering)
       bunpin(dbuf);
     brelse(lbuf);
     brelse(dbuf);
+    if (!recovering && crashpoint && ++writecount >= crashpoint)
+      panic("crashat: crash inside install_trans");
   }
 }
 
@@ -196,6 +203,8 @@ write_log(void)
     bwrite(to); // write the log
     brelse(from);
     brelse(to);
+    if (crashpoint && ++writecount >= crashpoint)
+      panic("crashat: crash in write_log");
   }
 }
 
@@ -204,7 +213,15 @@ commit()
 {
   if (log.lh.n > 0) {
     write_log();      // Write modified blocks from cache to log
+
+    if (crashpoint && ++writecount >= crashpoint)
+      panic("crashat: crash before write_head");
+
     write_head();     // Write header to disk -- the real commit
+
+    if (crashpoint && ++writecount >= crashpoint)
+      panic("crashat: crash after write_head");
+
     install_trans(0); // Now install writes to home locations
     log.lh.n = 0;
     write_head(); // Erase the transaction from the log
@@ -224,6 +241,9 @@ void
 log_write(struct buf *b)
 {
   int i;
+
+  if (crashpoint && ++writecount >= crashpoint)
+    panic("crashat: injected crash in log_write");
 
   acquire(&log.lock);
   if (log.lh.n >= LOGBLOCKS)
