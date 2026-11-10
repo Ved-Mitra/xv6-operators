@@ -41,6 +41,23 @@ class Agent:
         elif trimmed.startswith("read "):
             path = trimmed[len("read "):].strip()
             action = {"tool": "read_file", "args": {"path": path}}
+        elif trimmed.startswith("create "):
+            rest = trimmed[len("create "):].strip()
+            parts = rest.split(maxsplit=1)
+            path = parts[0]
+            content = parts[1] if len(parts) > 1 else ""
+            action = {"tool": "create_file", "args": {"path": path, "content": content}}
+        elif trimmed.startswith("append "):
+            rest = trimmed[len("append "):].strip()
+            parts = rest.split(maxsplit=1)
+            if len(parts) < 2:
+                return "Unsupported request: 'append' requires both path and content"
+            path = parts[0]
+            content = parts[1]
+            action = {"tool": "append_file", "args": {"path": path, "content": content}}
+        elif trimmed.startswith("summarize "):
+            text = trimmed[len("summarize "):].strip()
+            action = {"tool": "summarize", "args": {"text": text}}
         else:
             return "Unsupported request"
 

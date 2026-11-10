@@ -33,6 +33,25 @@ class TestDeterministicAgent(unittest.TestCase):
         obs = self.agent.run("read /report.txt")
         self.assertIn("The server handled 100 requests.", obs)
 
+    def test_create_and_append_file_success(self):
+        """User request 'create <path> [content]' and 'append <path> <content>' succeed."""
+        create_res = self.agent.run("create hello.txt FirstLine")
+        self.assertIn("effect: success", create_res)
+
+        read_res = self.agent.run("read hello.txt")
+        self.assertEqual(read_res, "FirstLine")
+
+        append_res = self.agent.run("append hello.txt SecondLine")
+        self.assertIn("effect: success", append_res)
+
+        read_res2 = self.agent.run("read hello.txt")
+        self.assertEqual(read_res2, "FirstLineSecondLine")
+
+    def test_append_nonexistent_file_fails(self):
+        """Appending to a non-existent file returns failure (must create first)."""
+        res = self.agent.run("append nonexistent.txt hello")
+        self.assertIn("effect: failed / conflict rejected", res)
+
     def test_unsupported_requests(self):
         """Requests not starting with 'list' or 'read ' return 'Unsupported request'."""
         self.assertEqual(self.agent.run("delete file /important.txt"), "Unsupported request")

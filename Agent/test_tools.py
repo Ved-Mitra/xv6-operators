@@ -4,19 +4,26 @@ Course: CSL3030 Operating Systems Lab, IIT Jodhpur
 """
 
 import unittest
-from tools import TOOLS, Tools, ValidationError, sanitize_path, validate_action, MockBridge
+try:
+    from .tools import TOOLS, Tools, ValidationError, sanitize_path, validate_action, MockBridge, make_effect_key
+except ImportError:
+    from tools import TOOLS, Tools, ValidationError, sanitize_path, validate_action, MockBridge, make_effect_key
 
 
 class TestToolSchemaAndValidation(unittest.TestCase):
     """Verifies that validate_action enforces strict schema constraints and security boundaries."""
 
     def test_schema_definitions(self):
-        """Ensure all required read-only tools are present in TOOLS schema."""
+        """Ensure all required tools are present in TOOLS schema."""
         self.assertIn("list_files", TOOLS)
         self.assertIn("read_file", TOOLS)
+        self.assertIn("create_file", TOOLS)
+        self.assertIn("append_file", TOOLS)
         self.assertIn("summarize", TOOLS)
         self.assertEqual(TOOLS["list_files"]["required"], [])
         self.assertEqual(TOOLS["read_file"]["required"], ["path"])
+        self.assertEqual(TOOLS["create_file"]["required"], ["path"])
+        self.assertEqual(TOOLS["append_file"]["required"], ["path", "content"])
         self.assertEqual(TOOLS["summarize"]["required"], ["text"])
 
     def test_valid_list_files(self):
@@ -207,6 +214,95 @@ class TestToolDispatcherExecution(unittest.TestCase):
         action = {"tool": "delete_file", "args": {"path": "/important.txt"}}
         with self.assertRaises(ValidationError):
             self.tools.execute(action)
+
+
+    def test_make_effect_key_deterministic(self):
+        """make_effect_key returns identical 64-bit keys for identical inputs, and differs for different inputs."""
+        k1 = make_effect_key(1, 1, "test.txt", "content")
+        k2 = make_effect_key(1, 1, "test.txt", "content")
+        k3 = make_effect_key(1, 2, "test.txt", "content")
+        self.assertEqual(k1, k2)
+        self.assertNotEqual(k1, k3)
+        self.assertGreater(k1, 0)
+        self.assertLessEqual(k1, 0xFFFFFFFFFFFFFFFF)
+
+    def test_execute_create_file(self):
+        """create_file creates a new file and writes content."""
+        action = {"tool": "create_file", "args": {"path": "/newfile.txt", "content": "INITIAL_DATA"}}
+        res = self.tools.execute(action)
+        self.assertIn("effect: success", res)
+
+        # Verify file content
+        read_action = {"tool": "read_file", "args": {"path": "/newfile.txt"}}
+        self.assertEqual(self.tools.execute(read_action), "INITIAL_DATA")
+
+    def test_execute_append_file(self):
+        """append_file extends an existing file."""
+        self.tools.execute({"tool": "create_file", "args": {"path": "/log.txt", "content": "A"}})
+        res = self.tools.execute({"tool": "append_file", "args": {"path": "/log.txt", "content": "B"}})
+        self.assertIn("effect: success", res)
+
+        read_res = self.tools.execute({"tool": "read_file", "args": {"path": "/log.txt"}})
+        self.assertEqual(read_res, "AB")
+
+    def test_idempotent_replay_with_same_key(self):
+        """Calling effect with identical key returns cached result without double execution."""
+        key = 12345
+        res1 = self.tools.execute({
+            "tool": "create_file",
+            "args": {"path": "/idem.txt", "content": "DATA", "key": key}
+        })
+        self.assertIn("effect: success", res1)
+
+        # Replay identical create_file call
+        res2 = self.tools.execute({
+            "tool": "create_file",
+            "args": {"path": "/idem.txt", "content": "DATA", "key": key}
+        })
+        self.assertIn("effect: success", res2)
+
+        # Now test append idempotency
+        append_key = 67890
+        self.tools.execute({
+            "tool": "append_file",
+            "args": {"path": "/idem.txt", "content": "_MORE", "key": append_key}
+        })
+        # File has DATA_MORE
+        read_res = self.tools.execute({"tool": "read_file", "args": {"path": "/idem.txt"}})
+        self.assertEqual(read_res, "DATA_MORE")
+
+        # Replay append with the SAME key
+        res_replay = self.tools.execute({
+            "tool": "append_file",
+            "args": {"path": "/idem.txt", "content": "_MORE", "key": append_key}
+        })
+        self.assertIn("effect: success", res_replay)
+        # Content must remain DATA_MORE, NOT DATA_MORE_MORE (Exactly-once)
+        read_res2 = self.tools.execute({"tool": "read_file", "args": {"path": "/idem.txt"}})
+        self.assertEqual(read_res2, "DATA_MORE")
+
+    def test_conflicting_key_reuse_rejected(self):
+        """Reusing the same key with conflicting content returns conflict rejected."""
+        key = 99999
+        self.tools.execute({
+            "tool": "create_file",
+            "args": {"path": "/conflict.txt", "content": "ORIGINAL", "key": key}
+        })
+
+        # Try reusing same key with different content
+        res = self.tools.execute({
+            "tool": "append_file",
+            "args": {"path": "/conflict.txt", "content": "DIFFERENT", "key": key}
+        })
+        self.assertIn("effect: failed / conflict rejected", res)
+
+    def test_append_nonexistent_file_fails(self):
+        """Appending to non-existent file fails."""
+        res = self.tools.execute({
+            "tool": "append_file",
+            "args": {"path": "/does_not_exist.txt", "content": "FOO"}
+        })
+        self.assertIn("effect: failed / conflict rejected", res)
 
 
 if __name__ == "__main__":

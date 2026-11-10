@@ -36,9 +36,23 @@ main(int argc, char *argv[])
   }
 
   char *path = argv[3];
+  char buf[512] = "";
   char *data = "";
-  if (argc >= 5) {
+  if (argc == 5) {
     data = argv[4];
+  } else if (argc > 5) {
+    int cur = 0;
+    for (int i = 4; i < argc; i++) {
+      int al = strlen(argv[i]);
+      if (cur + al + 1 < sizeof(buf)) {
+        if (cur > 0)
+          buf[cur++] = ' ';
+        memmove(buf + cur, argv[i], al);
+        cur += al;
+        buf[cur] = '\0';
+      }
+    }
+    data = buf;
   }
   int len = strlen(data);
 

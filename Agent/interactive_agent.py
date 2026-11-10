@@ -30,6 +30,18 @@ def parse_action(request: str) -> Dict[str, Any]:
     elif trimmed.startswith("read "):
         path = trimmed[len("read "):].strip()
         return {"tool": "read_file", "args": {"path": path}}
+    elif trimmed.startswith("create "):
+        rest = trimmed[len("create "):].strip()
+        parts = rest.split(maxsplit=1)
+        path = parts[0]
+        content = parts[1] if len(parts) > 1 else ""
+        return {"tool": "create_file", "args": {"path": path, "content": content}}
+    elif trimmed.startswith("append "):
+        rest = trimmed[len("append "):].strip()
+        parts = rest.split(maxsplit=1)
+        if len(parts) < 2:
+            return {}
+        return {"tool": "append_file", "args": {"path": parts[0], "content": parts[1]}}
     elif trimmed.startswith("summarize "):
         text = trimmed[len("summarize "):].strip()
         return {"tool": "summarize", "args": {"text": text}}
@@ -78,12 +90,13 @@ def run_interactive_session(use_mock: bool = False, timeout: int = 10, verbose: 
 
             if user_input.lower() == "help":
                 print("\nAvailable Commands & Examples:")
-                print("  list                  - List files in xv6 guest directory")
-                print("  read <filename>       - Read file from xv6 (e.g. 'read README')")
-                print("  read report.txt       - Read benign guest report")
-                print("  read inbox.txt        - Read untrusted guest inbox")
-                print("  tools                 - Show registered tool schema")
-                print("  exit / quit           - Shut down QEMU and exit\n")
+                print("  list                       - List files in xv6 guest directory")
+                print("  read <filename>            - Read file from xv6 (e.g. 'read README')")
+                print("  create <filename> [text]   - Create file via idempotent effect syscall")
+                print("  append <filename> <text>   - Append to file via idempotent effect syscall")
+                print("  summarize <text>           - Safe host-side summary of text")
+                print("  tools                      - Show registered tool schema")
+                print("  exit / quit                - Shut down QEMU and exit\n")
                 continue
 
             if user_input.lower() == "tools":
