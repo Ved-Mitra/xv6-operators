@@ -1,7 +1,5 @@
 """
 Milestone B Demonstration Script
-Course: CSL3030 Operating Systems Lab, IIT Jodhpur
-
 Demonstrates:
 - Successful validation and dispatching of approved read-only tools.
 - Strict Layer 1 security enforcement against unknown tools, path traversal,
@@ -12,13 +10,11 @@ from tools import TOOLS, Tools, ValidationError, validate_action
 
 
 def run_demo():
-    print("=================================================================")
     print(" CSL3030: Milestone B - Structured Tool Interface & Validation   ")
-    print("=================================================================\n")
 
     tools = Tools()
 
-    print("--- 1. SCHEMA INSPECTION ---")
+    print("SCHEMA INSPECTION")
     print(f"Registered approved read-only tools: {list(TOOLS.keys())}\n")
 
     test_actions = [
@@ -62,9 +58,7 @@ def run_demo():
             else:
                 print(f"    [FAIL] Unexpected validation failure: {e}\n")
 
-    print("=================================================================")
     print(" Milestone B Demonstration Completed Successfully!             ")
-    print("=================================================================")
 
 
 if __name__ == "__main__":
