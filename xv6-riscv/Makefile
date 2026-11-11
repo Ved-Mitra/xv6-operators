@@ -53,7 +53,9 @@ TOOLPREFIX := $(shell if riscv64-unknown-elf-objdump -i 2>&1 | grep 'elf64-big' 
 	echo "***" 1>&2; exit 1; fi)
 endif
 
-QEMU = /home/ved/qemu/build/qemu-system-riscv64
+ifndef QEMU
+QEMU = qemu-system-riscv64
+endif
 MIN_QEMU_VERSION = 7.2
 
 CC = $(TOOLPREFIX)gcc
@@ -152,6 +154,11 @@ UPROGS=\
 	$U/_dorphan\
 	$U/_sync\
 	$U/_test_effect\
+	$U/_t_conc\
+	$U/_t_conf\
+	$U/_t_exh\
+	$U/_t_bench\
+	$U/_verify_effect\
 	$U/_effect\
 	$U/_crash\
 

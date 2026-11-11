@@ -95,7 +95,9 @@ def run_single_crash_test(crashpoint: int, op: str = "create", key: int = 100,
             pexpect.TIMEOUT
         ], timeout=5)
 
-        raw_crash_log = (child.before or "") + (child.after or "")
+        raw_before = child.before or ""
+        raw_after = child.after if isinstance(child.after, str) else ""
+        raw_crash_log = raw_before + raw_after
         if idx == 0:
             panic_stage = child.match.group(1).strip()
         elif idx == 1:
@@ -155,7 +157,7 @@ def run_sweep(op: str, max_cp: int = 12):
 
     results = []
     for cp in range(1, max_cp + 1):
-        filename = f"crash_{op}_{cp}.txt"
+        filename = f"c_{op[:1]}_{cp}.txt"
         payload = f"TAG_{op}_{cp}"
         stage, content, passed = run_single_crash_test(
             crashpoint=cp,

@@ -40,15 +40,35 @@ key_unlock(uint64 key)
 }
 
 // 32-bit checksum to detect inconsistent key reuse (Hidden Test 2 Defense)
+// Hashes op, path, length n, and user payload bytes
 static uint
-effect_checksum(int op, char *path, int n)
+effect_checksum(int op, char *path, uint64 ubuf, int n)
 {
   uint h = 5381;
   h = ((h << 5) + h) + op;
-  while (*path) {
-    h = ((h << 5) + h) + (uchar)(*path++);
+  char *p = path;
+  while (*p) {
+    h = ((h << 5) + h) + (uchar)(*p++);
   }
   h = ((h << 5) + h) + n;
+
+  if (n > 0 && ubuf != 0) {
+    char kbuf[64];
+    int remaining = n;
+    uint64 cur_addr = ubuf;
+    while (remaining > 0) {
+      int chunk = remaining > sizeof(kbuf) ? sizeof(kbuf) : remaining;
+      if (either_copyin(kbuf, 1, cur_addr, chunk) < 0) {
+        break;
+      }
+      for (int i = 0; i < chunk; i++) {
+        h = ((h << 5) + h) + (uchar)kbuf[i];
+      }
+      remaining -= chunk;
+      cur_addr += chunk;
+    }
+  }
+
   return h;
 }
 
@@ -209,7 +229,7 @@ sys_effect(void)
   if (op != OP_APPEND && op != OP_CREATE)
     return -1;
 
-  uint checksum = effect_checksum(op, path, n);
+  uint checksum = effect_checksum(op, path, ubuf, n);
 
   // 3. Concurrency lock on key to serialize identical in-flight requests
   key_lock(key);
