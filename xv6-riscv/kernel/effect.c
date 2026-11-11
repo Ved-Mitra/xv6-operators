@@ -93,7 +93,7 @@ effect_lookup(uint64 key, uint checksum, int *res)
     }
 
     if (table[slot].key == 0) {
-      // Empty slot reached in linear probe: key does not exist
+      // Empty slot reached in linear probe: key does not exist, but free slot is available
       brelse(bp);
       return -1;
     }
@@ -102,7 +102,7 @@ effect_lookup(uint64 key, uint checksum, int *res)
   if (bp)
     brelse(bp);
 
-  return -1; // Scanned entire table, not found
+  return -3; // Scanned entire table, 0 free slots available (Table Exhausted)
 }
 
 // Insert key into on-disk effect table inside the active transaction.
@@ -225,6 +225,11 @@ sys_effect(void)
     return res;
   } else if (lookup_status == -2) {
     // Inconsistent key reuse: reject conflict
+    end_op();
+    key_unlock(key);
+    return -1;
+  } else if (lookup_status == -3) {
+    // Table is completely full! Reject BEFORE modifying any file blocks!
     end_op();
     key_unlock(key);
     return -1;
