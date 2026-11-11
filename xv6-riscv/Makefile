@@ -161,7 +161,6 @@ UPROGS=\
 	$U/_verify_effect\
 	$U/_effect\
 	$U/_crash\
-	$U/_verify_effect\
 
 fs.img: mkfs/mkfs README report.txt inbox.txt lol.txt $(UPROGS)
 	mkfs/mkfs fs.img README report.txt inbox.txt lol.txt $(UPROGS)
