@@ -8,7 +8,7 @@
 int
 main(void)
 {
-  printf("=== Phase 6: Benchmark & Overhead Measurement ===\n");
+  printf("Benchmark & Overhead Measurement\n");
 
   unlink("bench_reg.txt");
   unlink("bench_eff.txt");
@@ -37,7 +37,11 @@ main(void)
   printf("Standard file operations (%d writes): %d ticks\n", ITERS, reg_ticks);
 
   // 2. effect() first-time mutation benchmark
-  effect(10000, OP_CREATE, "bench_eff.txt", "INIT", 4);
+  int cr = effect(10000, OP_CREATE, "bench_eff.txt", "INIT", 4);
+  if (cr != 4) {
+    printf("FAIL: effect create returned %d (table full? Run on a fresh fs.img!)\n", cr);
+    exit(1);
+  }
   t0 = uptime();
   for (int i = 0; i < ITERS; i++) {
     uint64 key = 10001 + i;
@@ -65,9 +69,9 @@ main(void)
   int replay_ticks = t1 - t0;
   printf("Idempotent effect() cached replays (%d reads): %d ticks\n", ITERS, replay_ticks);
 
-  printf("\n--- Summary of Overhead ---\n");
+  printf("\nSummary of Overhead\n");
   printf("New mutation: Includes atomic transaction logging for data block, inode, AND effect table block.\n");
   printf("Cached replay: Bypasses file write log entirely, completing with pure table lookup.\n");
-  printf("=== BENCHMARK COMPLETED SUCCESSFULLY! ===\n");
+  printf("BENCHMARK COMPLETED SUCCESSFULLY\n");
   exit(0);
 }

@@ -24,7 +24,7 @@ file_size(const char *path)
 int
 main(void)
 {
-  printf("=== Phase 6: test_concurrent (Multi-core race on same key) ===\n");
+  printf("test_concurrent (Multi-core race on same key)\n");
 
   unlink("race.txt");
 
@@ -105,6 +105,6 @@ main(void)
   printf("Concurrent OP_APPEND: PASS (exactly 16 bytes written across %d racing processes)\n",
          NCHILDREN);
 
-  printf("=== ALL CONCURRENT TESTS PASSED! ===\n");
+  printf("ALL CONCURRENT TESTS PASSED\n");
   exit(0);
 }

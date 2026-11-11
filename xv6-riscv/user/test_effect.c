@@ -28,7 +28,7 @@ assert_file_content(const char *path, const char *expected)
 int
 main(void)
 {
-  printf("=== Starting test_effect (Milestone B / Phase 3) ===\n");
+  printf("Starting test_effect (Milestone B)\n");
 
   // Test 1: OP_CREATE with key 100
   printf("Test 1: OP_CREATE with key 100... ");
@@ -89,7 +89,7 @@ main(void)
   }
   printf("PASS\n");
 
-  printf("=== ALL TEST_EFFECT TESTS PASSED! ===\n");
+  printf("ALL TEST_EFFECT TESTS PASSED\n");
   exit(0);
 }
 

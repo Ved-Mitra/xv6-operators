@@ -6,7 +6,7 @@
 int
 main(void)
 {
-  printf("=== Phase 6: test_conflict (Inconsistent Key Reuse Defense) ===\n");
+  printf("test_conflict (Inconsistent Key Reuse Defense)\n");
 
   unlink("orig.txt");
   unlink("conf1.txt");
@@ -68,6 +68,6 @@ main(void)
   }
   printf("PASS (rejected with -1)\n");
 
-  printf("=== ALL CONFLICT TESTS PASSED! ===\n");
+  printf("ALL CONFLICT TESTS PASSED\n");
   exit(0);
 }

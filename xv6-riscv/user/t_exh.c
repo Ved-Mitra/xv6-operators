@@ -6,7 +6,7 @@
 int
 main(void)
 {
-  printf("=== Phase 6: test_exhaust (Effect Table Exhaustion Defense) ===\n");
+  printf("test_exhaust (Effect Table Exhaustion Defense)\n");
 
   unlink("exhaust.txt");
 
@@ -73,6 +73,6 @@ main(void)
   }
   printf("PASS (cached result returned properly)\n");
 
-  printf("=== ALL EXHAUSTION TESTS PASSED! ===\n");
+  printf("ALL EXHAUSTION TESTS PASSED\n");
   exit(0);
 }
