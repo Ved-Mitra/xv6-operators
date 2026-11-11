@@ -6,3 +6,5 @@ pdf_extracted.txt
 qemu/
 project.md
 plan-claude.md
+logs/
+crash_results.md
