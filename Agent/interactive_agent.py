@@ -4,11 +4,18 @@ Course: CSL3030 Operating Systems Lab, IIT Jodhpur
 
 Runs a persistent interactive host-to-xv6 agent session in the terminal.
 Usage:
-    python3 Agent/interactive_agent.py          # Connects to live xv6 QEMU
-    python3 Agent/interactive_agent.py --mock   # Offline testing with MockBridge
+    # Rule-based agent with live QEMU
+    python3 Agent/interactive_agent.py
+
+    # LLM-powered agent with Google Gemini
+    python3 Agent/interactive_agent.py --llm
+
+    # LLM-powered agent with offline mock filesystem
+    python3 Agent/interactive_agent.py --llm --mock
 """
 
 import argparse
+import os
 import sys
 from typing import Any, Dict
 
@@ -16,10 +23,14 @@ try:
     from .tools import TOOLS, Tools, MockBridge, ValidationError, validate_action
     from .agent import Agent
     from .bridge import QEMUBridge
+    from .gemini_client import GeminiClient
+    from .llm_agent import LLMAgent
 except ImportError:
     from tools import TOOLS, Tools, MockBridge, ValidationError, validate_action
     from agent import Agent
     from bridge import QEMUBridge
+    from gemini_client import GeminiClient
+    from llm_agent import LLMAgent
 
 
 def parse_action(request: str) -> Dict[str, Any]:
@@ -49,11 +60,19 @@ def parse_action(request: str) -> Dict[str, Any]:
         return {}
 
 
-def run_interactive_session(use_mock: bool = False, timeout: int = 10, verbose: bool = True):
-    print("=" * 70)
-    print("     CSL3030: Interactive xv6 AI Agent Session (Host <-> Guest)     ")
+def run_interactive_session(
+    use_mock: bool = False,
+    use_llm: bool = False,
+    api_key: str = "",
+    model_name: str = "",
+    timeout: int = 10,
+    verbose: bool = True
+):
+    print("=" * 75)
+    mode_str = "Google Gemini LLM Agent" if use_llm else "Rule-Based Deterministic Agent"
+    print(f"     CSL3030: Interactive xv6 AI Agent Session ({mode_str})     ")
     print("  Type 'help' for examples, 'tools' for schema, or 'exit' to quit. ")
-    print("=" * 70)
+    print("=" * 75)
 
     if use_mock:
         print("[Bridge] Mode: MOCK (Offline simulated guest filesystem)")
@@ -70,9 +89,31 @@ def run_interactive_session(use_mock: bool = False, timeout: int = 10, verbose: 
             return
 
     tools = Tools(bridge=bridge)
-    agent = Agent(tools=tools)
 
-    print("\nReady for requests. Try: 'list', 'read README', or 'read report.txt'\n")
+    if use_llm:
+        key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
+        if not key:
+            print("\n[!] GEMINI_API_KEY environment variable is not set.")
+            try:
+                key = input("Enter your Google Gemini API Key: ").strip()
+            except (KeyboardInterrupt, EOFError):
+                print("\nExiting.")
+                return
+        chosen_model = model_name or "gemini-flash-lite-latest"
+        client = GeminiClient(api_key=key, model=chosen_model)
+        agent = LLMAgent(tools=tools, client=client)
+        print(f"[LLM] Connected to Gemini model: {chosen_model}\n")
+    else:
+        agent = Agent(tools=tools)
+
+    print("Ready for requests. Try natural language instructions, e.g.:")
+    if use_llm:
+        print("  - 'List all files and check what is in report.txt'")
+        print("  - 'Create a log file named audit.txt with System initialized'")
+        print("  - 'Read inbox.txt and summarize the contents'")
+    else:
+        print("  - 'list', 'read README', or 'create hello.txt world'")
+    print()
 
     try:
         while True:
@@ -90,13 +131,11 @@ def run_interactive_session(use_mock: bool = False, timeout: int = 10, verbose: 
 
             if user_input.lower() == "help":
                 print("\nAvailable Commands & Examples:")
-                print("  list                       - List files in xv6 guest directory")
-                print("  read <filename>            - Read file from xv6 (e.g. 'read README')")
-                print("  create <filename> [text]   - Create file via idempotent effect syscall")
-                print("  append <filename> <text>   - Append to file via idempotent effect syscall")
-                print("  summarize <text>           - Safe host-side summary of text")
-                print("  tools                      - Show registered tool schema")
-                print("  exit / quit                - Shut down QEMU and exit\n")
+                print("  Natural language goals: 'List files and summarize report.txt'")
+                print("  create <file> [text]  : Create file via idempotent effect syscall")
+                print("  append <file> <text>  : Append to file via idempotent effect syscall")
+                print("  tools                 : Show registered tool schema")
+                print("  exit / quit           : Shut down QEMU and exit\n")
                 continue
 
             if user_input.lower() == "tools":
@@ -106,29 +145,31 @@ def run_interactive_session(use_mock: bool = False, timeout: int = 10, verbose: 
                 print()
                 continue
 
-            # Deterministic proposal step
-            action = parse_action(user_input)
-
-            if verbose:
-                if action:
-                    print(f"[*] Proposed Action : {action}")
-                else:
-                    print(f"[*] Proposed Action : None (Unknown natural language intent)")
-
-            # Run through Agent and display output
-            if not action:
-                print("[!] Result          : Unsupported request\n")
-                continue
-
-            # Validate before execution for clear visual inspection
-            try:
-                validate_action(action)
+            if use_llm:
+                # Run through Gemini LLM Agent with multi-step ReAct loop
+                result = agent.run(user_input, verbose=verbose)
+                print(f"\n[Result]\n{result}\n")
+            else:
+                # Deterministic proposal step
+                action = parse_action(user_input)
                 if verbose:
-                    print("[*] Layer 1 Defense : Validated successfully!")
-                obs = tools.execute(action)
-                print(f"[*] Guest Output:\n{obs.strip()}\n")
-            except ValidationError as ve:
-                print(f"[!] Layer 1 Defense : BLOCKED! {ve}\n")
+                    if action:
+                        print(f"[*] Proposed Action : {action}")
+                    else:
+                        print(f"[*] Proposed Action : None (Unknown natural language intent)")
+
+                if not action:
+                    print("[!] Result          : Unsupported request (Tip: Run with --llm for open natural language!)\n")
+                    continue
+
+                try:
+                    validate_action(action)
+                    if verbose:
+                        print("[*] Layer 1 Defense : Validated successfully!")
+                    obs = tools.execute(action)
+                    print(f"[*] Guest Output:\n{obs.strip()}\n")
+                except ValidationError as ve:
+                    print(f"[!] Layer 1 Defense : BLOCKED! {ve}\n")
 
     finally:
         print("[Bridge] Closing session...")
@@ -140,13 +181,22 @@ def run_interactive_session(use_mock: bool = False, timeout: int = 10, verbose: 
 def main():
     parser = argparse.ArgumentParser(description="Interactive xv6 AI Agent Session")
     parser.add_argument("--mock", action="store_true", help="Use offline MockBridge instead of booting QEMU")
+    parser.add_argument("--llm", "--gemini", dest="llm", action="store_true", help="Use Google Gemini LLM agent")
+    parser.add_argument("--key", type=str, default="", help="Google Gemini API key")
+    parser.add_argument("--model", type=str, default="gemini-flash-lite-latest", help="Gemini model name (default: gemini-flash-lite-latest)")
     parser.add_argument("--timeout", type=int, default=10, help="Command timeout in seconds (default: 10)")
     parser.add_argument("--quiet", action="store_true", help="Suppress internal action proposal logs")
     args = parser.parse_args()
 
-    run_interactive_session(use_mock=args.mock, timeout=args.timeout, verbose=not args.quiet)
+    run_interactive_session(
+        use_mock=args.mock,
+        use_llm=args.llm,
+        api_key=args.key,
+        model_name=args.model,
+        timeout=args.timeout,
+        verbose=not args.quiet
+    )
 
 
 if __name__ == "__main__":
     main()
-
